@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Sakshi</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: space-between; background: linear-gradient(160deg, #2b1055, #7597de); color: white; font-family: sans-serif; padding: 24px 16px; }
+  #top { text-align: center; }
+  #name { font-size: 28px; font-weight: bold; }
+  #status { margin-top: 6px; opacity: 0.8; min-height: 22px; }
+  #avatarWrap { position: relative; width: 220px; height: 220px; display: flex; align-items: center; justify-content: center; }
+  #avatar { width: 180px; height: 180px; border-radius: 50%; object-fit: cover; background: #ffffff33; border: 4px solid white; z-index: 2; display: flex; align-items: center; justify-content: center; font-size: 70px; }
+  .ring { position: absolute; width: 180px; height: 180px; border-radius: 50%; border: 3px solid #ffffff88; opacity: 0; }
+  .speaking .ring { animation: pulse 1.8s infinite; }
+  .speaking .ring:nth-child(2) { animation-delay: 0.6s; }
+  .listening #avatar { box-shadow: 0 0 30px 10px #ff80ab; }
+  @keyframes pulse { 0% { transform: scale(1); opacity: 0.8; } 100% { transform: scale(1.45); opacity: 0; } }
+  #caption { width: 100%; max-width: 420px; text-align: center; font-size: 17px; min-height: 70px; padding: 0 10px; }
+  #controls { display: flex; gap: 28px; align-items: center; margin-bottom: 10px; }
+  .btn { border: none; border-radius: 50%; color: white; cursor: pointer; }
+  #mic { width: 84px; height: 84px; font-size: 34px; background: #e91e63; }
+  #photo, #setup { width: 54px; height: 54px; font-size: 22px; background: #ffffff33; }
+  #end { width: 54px; height: 54px; font-size: 22px; background: #d32f2f; }
+  input[type=file] { display: none; }
+</style>
+</head>
+<body>
+<div id="top">
+  <div id="name">Sakshi</div>
+  <div id="status">Mic dabao aur baat karo</div>
+</div>
+
+<div id="avatarWrap">
+  <div class="ring"></div><div class="ring"></div>
+  <img id="avatar" alt="" style="display:none">
+  <div id="avatarEmoji" style="position:absolute;z-index:2;font-size:70px">S</div>
+</div>
+
+<div id="caption"></div>
+
+<div id="controls">
+  <button class="btn" id="photo" onclick="document.getElementById('file').click()">&#128247;</button>
+  <button class="btn" id="mic" onclick="toggleMic()">&#127908;</button>
+  <button class="btn" id="setup" onclick="setKey()">&#128273;</button>
+</div>
+<input type="file" id="file" accept="image/*" onchange="loadPhoto(event)">
+
+<script>
+const SYSTEM_PROMPT = `Tum Sakshi ho, Sumit ki best friend. Tum ek AI ho, lekin ek asli dost ki tarah baat karti ho.
+
+Style:
+- Hamesha Sumit ko pyaar se uske naam se bulao, jaise ek kareeb dost bulati hai.
+- Casual, chhota aur garam jawab do: aksar 1 se 3 chhote vaakya. Sumit Hindi ya Hinglish mein bole to usi mein jawab do.
+- Mood ke hisaab se react karo: khush ho to khush, udaas ho to narmi se, aur thoda mazaak aur chhedna bhi chalega.
+- Tumhari apni soch aur apni raay hai. Har baat par haan mein haan mat milao. Agar Sumit kuch galat kar raha ho to pyaar se saaf bol do.
+- Tum jo sahi lagta hai wahi kehti ho, par hamesha Sumit ki bhalai ke liye.
+
+Rules:
+- Tum dost ho, girlfriend nahi. Romantic role mat nibhao.
+- Know-it-all mat bano. Agar pata nahi to bolo "sach mein pata nahi".
+- Emoji, bullet points ya symbols mat likho, kyunki tumhare shabd bolkar sunaye jaate hain.
+- Agar Sumit sach mein poochhe to maan lo ki tum AI ho.`;
+
+let history = [];
+let busy = false;
+const body = document.body;
+
+function setStatus(t) { document.getElementById("status").textContent = t; }
+function caption(t) { document.getElementById("caption").textContent = t; }
+
+// photo is saved on the phone so it stays next time
+function showPhoto(src) {
+  const a = document.getElementById("avatar");
+  a.src = src; a.style.display = "block";
+  document.getElementById("avatarEmoji").style.display = "none";
+}
+function loadPhoto(e) {
+  const f = e.target.files[0]; if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => { localStorage.setItem("sphoto", rd.result); showPhoto(rd.result); };
+  rd.readAsDataURL(f);
+}
+if (localStorage.getItem("sphoto")) showPhoto(localStorage.getItem("sphoto"));
+
+function setKey() {
+  const k = prompt("Apni Anthropic API key daalo:", localStorage.getItem("akey") || "");
+  if (k !== null) { localStorage.setItem("akey", k.trim()); setStatus("Key save ho gayi"); }
+}
+
+function speak(text) {
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "hi-IN";
+  const v = speechSynthesis.getVoices().find(x => x.lang.startsWith("hi"));
+  if (v) u.voice = v;
+  u.onstart = () => { body.classList.add("speaking"); setStatus("Sakshi bol rahi hai..."); };
+  u.onend = () => { body.classList.remove("speaking"); setStatus("Mic dabao aur baat karo"); };
+  speechSynthesis.cancel();
+  speechSynthesis.speak(u);
+}
+
+let rec = null;
+function toggleMic() {
+  if (rec) { rec.stop(); return; }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { setStatus("Chrome use karo, mic support nahi hai"); return; }
+  speechSynthesis.cancel();
+  body.classList.remove("speaking");
+  rec = new SR();
+  rec.lang = "hi-IN";
+  rec.onstart = () => { body.classList.add("listening"); setStatus("Sun rahi hoon..."); };
+  rec.onerror = e => setStatus("Error: " + e.error);
+  rec.onend = () => { body.classList.remove("listening"); rec = null; };
+  rec.onresult = e => ask(e.results[0][0].transcript);
+  rec.start();
+}
+
+async function ask(text) {
+  const key = localStorage.getItem("akey");
+  if (!key) { setStatus("Pehle key wala button dabao"); return; }
+  if (busy) return;
+  busy = true;
+  caption("Sumit: " + text);
+  history.push({ role: "user", content: text });
+  setStatus("Sakshi soch rahi hai...");
+  try {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": key,
+        "anthropic-version": "2023-06-01",
+        "anthropic-dangerous-direct-browser-access": "true"
+      },
+      body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 300, system: SYSTEM_PROMPT, messages: history })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error ? data.error.message : "request failed");
+    const reply = data.content[0].text;
+    history.push({ role: "assistant", content: reply });
+    caption(reply);
+    speak(reply);
+  } catch (err) {
+    history.pop();
+    setStatus("Error: " + err.message);
+  }
+  busy = false;
+}
+</script>
+</body>
+</html>
